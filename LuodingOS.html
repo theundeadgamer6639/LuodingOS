@@ -445,7 +445,7 @@ canvas#particleCanvas { position: fixed; inset: 0; pointer-events: none; z-index
     </div>
     <!-- Step 1: Username -->
     <div id="setupStep1">
-      <label>Choose a username</label>
+      <label>Choose a display name</label>
       <input class="os-input mb-10" id="setupUsername" placeholder="e.g. Alex" style="margin-bottom:14px">
       <button class="os-btn" onclick="setupNext(1)" style="width:100%">Continue →</button>
     </div>
@@ -534,6 +534,10 @@ canvas#particleCanvas { position: fixed; inset: 0; pointer-events: none; z-index
       <div class="icon-img">🎨</div>
       <div class="icon-label">OS Editor</div>
     </div>
+    <div class="desktop-icon" ondblclick="openApp('messenger')">
+      <div class="icon-img">🚀</div>
+      <div class="icon-label">Nebula Messenger</div>
+    </div>
     <div class="desktop-icon" ondblclick="openApp('files')">
       <div class="icon-img">📁</div>
       <div class="icon-label">Files</div>
@@ -579,6 +583,7 @@ canvas#particleCanvas { position: fixed; inset: 0; pointer-events: none; z-index
       <div class="taskbar-btn" id="tb-creativity" title="Creativity Suite" onclick="openApp('creativity')" style="display:none">📂</div>
       <div class="taskbar-btn" id="tb-vroute" title="VRoute" onclick="openApp('vroute')" style="display:none">📡</div>
       <div class="taskbar-btn" id="tb-oseditor" title="OS Editor" onclick="openApp('oseditor')" style="display:none">🎨</div>
+      <div class="taskbar-btn" title="Nebula Messenger" onclick="openApp('messenger')">🚀</div>
       <div class="taskbar-btn" title="Files" onclick="openApp('files')">📁</div>
       <div class="taskbar-btn" title="Flashcard Maker" onclick="openApp('flashcards')">🗂️</div>
     </div>
@@ -660,6 +665,7 @@ canvas#particleCanvas { position: fixed; inset: 0; pointer-events: none; z-index
     <div class="start-app s-pro" onclick="openApp('vroute');toggleStart()" style="display:none"><div class="s-icon">📡</div><div class="s-label">VRoute</div></div>
     <div class="start-app s-cs" onclick="openApp('creativity');toggleStart()" style="display:none"><div class="s-icon">📂</div><div class="s-label">Creativity</div></div>
     <div class="start-app s-gold" onclick="openApp('oseditor');toggleStart()" style="display:none"><div class="s-icon">🎨</div><div class="s-label">OS Editor</div></div>
+    <div class="start-app" onclick="openApp('messenger');toggleStart()"><div class="s-icon">🚀</div><div class="s-label">Messenger</div></div>
     <div class="start-app" onclick="openApp('files');toggleStart()"><div class="s-icon">📁</div><div class="s-label">Files</div></div>
     <div class="start-app" onclick="openApp('flashcards');toggleStart()"><div class="s-icon">🗂️</div><div class="s-label">Flashcard Maker</div></div>
   </div>
@@ -737,6 +743,8 @@ window.addEventListener('load', () => {
       bs.style.display = 'none';
       if (!osState.password) {
         showSetup();
+      } else if (localStorage.getItem('luodingOS_signedIn') === 'true') {
+        launchDesktop();
       } else {
         showLock();
       }
@@ -759,6 +767,7 @@ function setupNext(step) {
     if (!u) { alert('Please enter a username.'); return; }
     osState.username = u;
     localStorage.setItem('luodingOS_user', u);
+    localStorage.setItem('luodingOS_displayName', u);
     document.getElementById('setupStep1').style.display = 'none';
     document.getElementById('setupStep2').style.display = 'block';
     document.getElementById('step1dot').classList.remove('active');
@@ -771,6 +780,7 @@ function setupNext(step) {
     if (p1 !== p2) { document.getElementById('setupPassError').textContent = 'Passwords do not match.'; return; }
     osState.password = p1;
     localStorage.setItem('luodingOS_pass', p1);
+    localStorage.setItem('luodingOS_signedIn', 'true');
     document.getElementById('setupStep2').style.display = 'none';
     document.getElementById('setupStep3').style.display = 'block';
     document.getElementById('step2dot').classList.remove('active');
@@ -780,7 +790,8 @@ function setupNext(step) {
 
 function finishSetup() {
   document.getElementById('setupScreen').style.display = 'none';
-  showLock();
+  localStorage.setItem('luodingOS_signedIn', 'true');
+  launchDesktop();
 }
 
 /* ============================
@@ -808,6 +819,7 @@ function updateLockTime() {
 function tryUnlock() {
   const input = document.getElementById('lockPassInput').value;
   if (input === osState.password) {
+    localStorage.setItem('luodingOS_signedIn', 'true');
     document.getElementById('lockError').textContent = '';
     document.getElementById('lockScreen').style.display = 'none';
     launchDesktop();
@@ -851,6 +863,7 @@ function launchDesktop() {
 }
 
 function lockOS() {
+  localStorage.setItem('luodingOS_signedIn', 'false');
   // Close all windows
   document.getElementById('windowsContainer').innerHTML = '';
   document.getElementById('desktop').style.display = 'none';
@@ -1100,6 +1113,7 @@ function openApp(id, settingsSec) {
     case 'oseditor': openOSEditor(); break;
     case 'files': openFiles(); break;
     case 'flashcards': openFlashcardMaker(); break;
+    case 'messenger': openMessenger(); break;
   }
   document.getElementById('startMenu').style.display = 'none';
   document.getElementById('quickSettings').style.display = 'none';
@@ -4306,6 +4320,37 @@ document.addEventListener('keydown', e => {
     if (topWin) closeWindow(topWin.id.replace('win-',''));
   }
 });
+
+
+/* ============================
+   NEBULA MESSENGER
+   Account display names, persistent sign-in, and per-account joined rooms.
+   ============================ */
+const MSG_SUPABASE_URL = 'https://phzsmcenzrcwacwknkxs.supabase.co';
+const MSG_SUPABASE_KEY = 'sb_publishable_GKjhYQssJwDCsXVUt5A-TQ_ejeAauaL';
+let msgMode = 'chat', msgPoll = null;
+function msgAccountKey(suffix){ return `nebula_${osState.username}_${suffix}`; }
+function msgDisplayName(){ return localStorage.getItem('luodingOS_displayName') || osState.username || 'User'; }
+function msgRooms(){ try { return JSON.parse(localStorage.getItem(msgAccountKey('rooms')) || '["general","crew","support"]'); } catch(e) { return ['general','crew','support']; } }
+function msgCurrentRoom(){ const rooms = msgRooms(); return localStorage.getItem(msgAccountKey('room')) || rooms[0] || 'general'; }
+function msgSaveRoom(room){ const clean=(room||'general').trim().replace(/^#/,'')||'general'; const rooms=msgRooms().filter(r=>r!==clean); rooms.unshift(clean); localStorage.setItem(msgAccountKey('rooms'), JSON.stringify(rooms)); localStorage.setItem(msgAccountKey('room'), clean); return clean; }
+function openMessenger(){ if(openWindows['messenger']){ bringToFront('messenger'); return; } createWindow('messenger','Nebula Messenger','🚀',980,660,buildMessengerHTML(),'gold-window'); setTimeout(initMessenger,80); }
+function buildMessengerHTML(){ const room=msgCurrentRoom(); return `<div style="height:100%;display:grid;grid-template-columns:260px 1fr;background:linear-gradient(135deg,#070812,#141024 55%,#050508);color:#f8f7ff;overflow:hidden">
+  <aside style="border-right:1px solid rgba(255,255,255,.12);background:rgba(5,6,18,.72);padding:14px;display:flex;flex-direction:column;gap:12px;min-width:0">
+    <div style="padding:12px;border:1px solid rgba(255,49,119,.35);border-radius:16px;background:linear-gradient(135deg,rgba(255,49,119,.18),rgba(93,65,255,.12))"><h2 style="font-family:Orbitron,var(--font);font-size:1rem;letter-spacing:1.8px"><span style="color:#ff2d75">GX</span> NEBULA</h2><p style="font-size:.72rem;color:rgba(255,255,255,.62);margin-top:4px">Signed in as ${escapeHTML(msgDisplayName())}. Your joined rooms stay with this account.</p></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px"><button class="os-btn" id="msg-tab-chat" onclick="msgSwitch('chat')">💬 In-chat</button><button class="os-btn secondary" onclick="showOSNotif('🚀 Nebula','SMS and email launchers can be added from Setup later.')">Setup</button></div>
+    <div style="border:1px solid rgba(255,255,255,.1);border-radius:14px;background:rgba(255,255,255,.055);padding:12px"><label style="font-size:.72rem;color:rgba(255,255,255,.65)">Supabase chat room</label><div style="display:flex;gap:8px;margin-top:5px"><input class="os-input" id="msg-room" value="${escapeAttr(room)}" style="flex:1"><button class="os-btn secondary" onclick="msgJoinRoom()">Join</button></div><p style="font-size:.72rem;color:rgba(255,255,255,.58);margin-top:8px">Display name is set only during LuodingOS sign up.</p></div>
+    <div id="msg-room-list" style="overflow:auto;display:flex;flex-direction:column;gap:7px">${msgRoomListHTML(room)}</div>
+  </aside><main style="display:grid;grid-template-rows:auto 1fr auto;min-width:0"><div style="padding:14px 16px;border-bottom:1px solid rgba(255,255,255,.1);display:flex;align-items:center;justify-content:space-between;background:rgba(6,6,18,.45)"><div><div id="msg-title" style="font-family:Orbitron,var(--font);letter-spacing:1px;font-size:.98rem">In-chat · #${escapeHTML(room)}</div><div id="msg-status" style="font-size:.72rem;color:rgba(255,255,255,.62)">Supabase link armed</div></div><button class="os-btn secondary" onclick="msgRefresh()">↻ Refresh</button></div><div id="msg-thread" style="overflow:auto;padding:18px;display:flex;flex-direction:column;gap:11px"></div><div id="msg-composer" style="padding:12px;border-top:1px solid rgba(255,255,255,.1);background:rgba(6,6,18,.68)"></div></main></div>`; }
+function msgRoomListHTML(active){ return msgRooms().map(r=>`<div onclick="msgQuickRoom('${escapeAttr(r)}')" style="padding:10px;border-radius:12px;background:${r===active?'rgba(255,45,117,.18)':'rgba(255,255,255,.06)'};border:1px solid ${r===active?'#ff2d75':'rgba(255,255,255,.08)'};cursor:pointer"><strong># ${escapeHTML(r)}</strong><span style="display:block;font-size:.68rem;color:rgba(255,255,255,.55);margin-top:2px">Joined room</span></div>`).join(''); }
+function initMessenger(){ msgSwitch('chat'); if(msgPoll) clearInterval(msgPoll); msgPoll=setInterval(()=>{ if(document.getElementById('win-messenger')) msgLoadChat(); else clearInterval(msgPoll); },5000); }
+function msgSwitch(){ const room=msgCurrentRoom(); document.getElementById('msg-title').textContent='In-chat · #'+room; document.getElementById('msg-composer').innerHTML=`<div style="display:flex;gap:8px"><input class="os-input" id="msg-chat-text" placeholder="Message #${escapeAttr(room)}..." style="flex:1" onkeydown="if(event.key==='Enter')msgSendChat()"><button class="os-btn" onclick="msgSendChat()">Send</button></div>`; msgLoadChat(); }
+function msgJoinRoom(){ const room=msgSaveRoom(document.getElementById('msg-room')?.value); document.getElementById('msg-room-list').innerHTML=msgRoomListHTML(room); msgSwitch(); }
+function msgQuickRoom(r){ document.getElementById('msg-room').value=r; msgJoinRoom(); }
+async function msgSupabase(path,opt={}){ const res=await fetch(MSG_SUPABASE_URL+'/rest/v1/'+path,{...opt,headers:{apikey:MSG_SUPABASE_KEY,Authorization:'Bearer '+MSG_SUPABASE_KEY,'Content-Type':'application/json',Prefer:'return=representation',...(opt.headers||{})}}); if(!res.ok)throw new Error(await res.text()); return res.status===204?null:res.json(); }
+async function msgLoadChat(){ const thread=document.getElementById('msg-thread'), status=document.getElementById('msg-status'), room=msgCurrentRoom(); if(!thread)return; try{ const rows=await msgSupabase(`nebula_messages?room=eq.${encodeURIComponent(room)}&select=*&order=created_at.asc&limit=100`); thread.innerHTML=rows.length?rows.map(m=>`<div style="max-width:72%;align-self:${m.sender===msgDisplayName()?'flex-end':'flex-start'};border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:10px 12px;background:${m.sender===msgDisplayName()?'linear-gradient(135deg,rgba(255,27,107,.86),rgba(108,60,255,.86))':'rgba(255,255,255,.08)'}"><div style="font-size:.66rem;color:rgba(255,255,255,.62);margin-bottom:4px">${escapeHTML(m.sender)} · ${new Date(m.created_at).toLocaleString()}</div><div>${escapeHTML(m.body)}</div></div>`).join(''):`<div style="margin:auto;text-align:center;color:rgba(255,255,255,.62)"><div style="font-size:3rem">🛰️</div><h3>#${escapeHTML(room)} is quiet</h3><p>Send the first transmission.</p></div>`; thread.scrollTop=thread.scrollHeight; if(status)status.textContent='Supabase connected · '+rows.length+' messages'; }catch(e){ thread.innerHTML=`<div style="margin:auto;text-align:center;color:rgba(255,255,255,.62)"><div style="font-size:3rem">⚠️</div><h3>Supabase table not ready</h3><p>${escapeHTML(e.message).slice(0,260)}</p></div>`; if(status)status.textContent='Setup required'; } }
+async function msgSendChat(){ const input=document.getElementById('msg-chat-text'), body=(input?.value||'').trim(); if(!body){ showOSNotif('💬 Empty message','Type text first.'); return; } try{ await msgSupabase('nebula_messages',{method:'POST',body:JSON.stringify({room:msgCurrentRoom(),sender:msgDisplayName(),email:null,phone:null,body})}); if(input)input.value=''; msgLoadChat(); }catch(e){ showOSNotif('❌ Chat send failed', e.message.slice(0,140)); } }
+function msgRefresh(){ msgLoadChat(); }
 
 /* ============================
    VROUTE SOCIAL BACKEND
